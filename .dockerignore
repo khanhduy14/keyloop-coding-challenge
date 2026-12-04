@@ -1,0 +1,9 @@
+.git/
+.github/
+.vscode/
+.idea/
+docs/
+*.md
+*.pdf
+.env
+*.pem

@@ -1,0 +1,300 @@
+openapi: 3.0.3
+info:
+  title: Unified Service Scheduler
+  version: 1.0.0
+  description: |
+    Books vehicle service appointments only when a qualified technician and a
+    compatible service bay are both free for the whole service duration.
+
+    The server chooses the technician and bay. Times are RFC 3339 with an
+    offset; appointment times are rendered in the dealership's offset.
+    Errors use RFC 9457 problem documents with a stable `code`.
+paths:
+  /v1/appointments:
+    post:
+      operationId: bookAppointment
+      summary: Book an appointment
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Replaying the same key with the same body returns the original appointment.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingRequest' }
+      responses:
+        '201':
+          description: Booked.
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Appointment' }
+        '200':
+          description: Replay of an earlier request with the same Idempotency-Key.
+          headers:
+            Idempotent-Replayed:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Appointment' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      operationId: listAppointments
+      summary: List appointments starting on a dealership-local date
+      parameters:
+        - { $ref: '#/components/parameters/DealershipID' }
+        - { $ref: '#/components/parameters/Date' }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [confirmed, cancelled] }
+      responses:
+        '200':
+          description: Appointments ordered by start time.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppointmentList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/appointments/{id}:
+    get:
+      operationId: getAppointment
+      parameters:
+        - { $ref: '#/components/parameters/AppointmentID' }
+      responses:
+        '200':
+          description: The appointment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Appointment' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/appointments/{id}/cancel:
+    post:
+      operationId: cancelAppointment
+      summary: Cancel; repeating the call returns the cancelled appointment unchanged
+      parameters:
+        - { $ref: '#/components/parameters/AppointmentID' }
+      responses:
+        '200':
+          description: The cancelled appointment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Appointment' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /v1/availability:
+    get:
+      operationId: getAvailability
+      summary: Advisory list of open start times; reserves nothing
+      parameters:
+        - { $ref: '#/components/parameters/DealershipID' }
+        - name: service_type_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - { $ref: '#/components/parameters/Date' }
+      responses:
+        '200':
+          description: Open slots.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /healthz:
+    get:
+      operationId: healthz
+      responses:
+        '200':
+          description: The process is up.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Status' }
+  /readyz:
+    get:
+      operationId: readyz
+      responses:
+        '200':
+          description: The database answers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Status' }
+        '503': { $ref: '#/components/responses/Problem' }
+components:
+  parameters:
+    AppointmentID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DealershipID:
+      name: dealership_id
+      in: query
+      required: true
+      schema: { type: string, format: uuid }
+    Date:
+      name: date
+      in: query
+      required: true
+      description: Calendar date in the dealership's timezone.
+      schema: { type: string, format: date }
+  responses:
+    Problem:
+      description: RFC 9457 problem document.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    BookingRequest:
+      type: object
+      additionalProperties: false
+      required: [dealership_id, customer_id, vehicle_id, service_type_id, start_at]
+      properties:
+        dealership_id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid }
+        vehicle_id: { type: string, format: uuid }
+        service_type_id: { type: string, format: uuid }
+        start_at:
+          type: string
+          format: date-time
+          description: RFC 3339 with an offset or Z. The server derives the end from the service type.
+          example: '2026-12-01T09:00:00+07:00'
+        preferred_technician_id: { type: string, format: uuid }
+        notes: { type: string, maxLength: 1000 }
+    Ref:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    ServiceTypeRef:
+      type: object
+      additionalProperties: false
+      required: [id, code, duration_minutes]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        duration_minutes: { type: integer, minimum: 1 }
+    Appointment:
+      type: object
+      additionalProperties: false
+      required: [id, status, dealership_id, customer_id, vehicle_id, service_type, technician, service_bay, start_at, end_at, notes, created_at, cancelled_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [confirmed, cancelled] }
+        dealership_id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid }
+        vehicle_id: { type: string, format: uuid }
+        service_type: { $ref: '#/components/schemas/ServiceTypeRef' }
+        technician: { $ref: '#/components/schemas/Ref' }
+        service_bay: { $ref: '#/components/schemas/Ref' }
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        notes: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        cancelled_at: { type: string, format: date-time, nullable: true }
+    AppointmentList:
+      type: object
+      additionalProperties: false
+      required: [appointments, truncated]
+      properties:
+        appointments:
+          type: array
+          items: { $ref: '#/components/schemas/Appointment' }
+        truncated:
+          type: boolean
+          description: True when more than 1000 appointments matched and only the first 1000 are returned.
+    Slot:
+      type: object
+      additionalProperties: false
+      required: [start_at, end_at, available_technicians, available_bays]
+      properties:
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        available_technicians: { type: integer, minimum: 1 }
+        available_bays: { type: integer, minimum: 1 }
+    Availability:
+      type: object
+      additionalProperties: false
+      required: [dealership_timezone, slot_minutes, slots]
+      properties:
+        dealership_timezone: { type: string, example: Asia/Bangkok }
+        slot_minutes: { type: integer, example: 15 }
+        slots:
+          type: array
+          items: { $ref: '#/components/schemas/Slot' }
+    Suggestion:
+      type: object
+      additionalProperties: false
+      required: [start_at, end_at]
+      properties:
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, message]
+      properties:
+        field: { type: string }
+        message: { type: string }
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, request_id]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - NOT_FOUND
+            - START_IN_PAST
+            - OUTSIDE_OPENING_HOURS
+            - VEHICLE_NOT_OWNED_BY_CUSTOMER
+            - IDEMPOTENCY_KEY_REUSED
+            - NO_QUALIFIED_TECHNICIAN
+            - TECHNICIAN_NOT_QUALIFIED
+            - NO_COMPATIBLE_BAY
+            - TECHNICIAN_UNAVAILABLE
+            - BAY_UNAVAILABLE
+            - VEHICLE_ALREADY_BOOKED
+            - CONFLICT_RETRY_EXHAUSTED
+            - UNAVAILABLE
+            - INTERNAL
+        detail: { type: string }
+        request_id: { type: string }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+        suggestions:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/Suggestion' }
+    Status:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string }

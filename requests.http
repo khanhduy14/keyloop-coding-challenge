@@ -1,0 +1,70 @@
+# Requests for the VS Code REST Client / JetBrains HTTP Client.
+# Run `make up && make seed` first. IDs are the fixed seed UUIDs (see README).
+# EDIT @tomorrow BEFORE USE: it must be tomorrow's date in Asia/Bangkok, because
+# the seed places the seeded appointment on that day (seed dates follow now()).
+
+@base = http://localhost:8080
+@dealer = aaaaaaaa-0000-4000-8000-000000000001
+@oil = cccccccc-0000-4000-8000-000000000001
+@alignment = cccccccc-0000-4000-8000-000000000003
+@tomorrow = 2026-12-05
+
+### Readiness
+GET {{base}}/readyz
+
+### Oil-change availability tomorrow
+GET {{base}}/v1/availability?dealership_id={{dealer}}&service_type_id={{oil}}&date={{tomorrow}}
+
+### Book an oil change (auto-assigns technician and bay)
+POST {{base}}/v1/appointments
+Content-Type: application/json
+Idempotency-Key: http-client-1
+
+{
+  "dealership_id": "{{dealer}}",
+  "customer_id": "ffffffff-0000-4000-8000-000000000002",
+  "vehicle_id": "99999999-0000-4000-8000-000000000002",
+  "service_type_id": "{{oil}}",
+  "start_at": "{{tomorrow}}T14:00:00+07:00",
+  "notes": "Customer will wait on site"
+}
+
+### Book with a preferred technician (Bea is oil-only, so alignment is 422 TECHNICIAN_NOT_QUALIFIED)
+POST {{base}}/v1/appointments
+Content-Type: application/json
+
+{
+  "dealership_id": "{{dealer}}",
+  "customer_id": "ffffffff-0000-4000-8000-000000000003",
+  "vehicle_id": "99999999-0000-4000-8000-000000000003",
+  "service_type_id": "{{alignment}}",
+  "preferred_technician_id": "eeeeeeee-0000-4000-8000-000000000002",
+  "start_at": "{{tomorrow}}T15:00:00+07:00"
+}
+
+### Outside opening hours (422 OUTSIDE_OPENING_HOURS)
+POST {{base}}/v1/appointments
+Content-Type: application/json
+
+{
+  "dealership_id": "{{dealer}}",
+  "customer_id": "ffffffff-0000-4000-8000-000000000003",
+  "vehicle_id": "99999999-0000-4000-8000-000000000003",
+  "service_type_id": "{{oil}}",
+  "start_at": "{{tomorrow}}T17:30:00+07:00"
+}
+
+### Get the seeded appointment
+GET {{base}}/v1/appointments/12345678-0000-4000-8000-000000000001
+
+### List tomorrow's confirmed appointments
+GET {{base}}/v1/appointments?dealership_id={{dealer}}&date={{tomorrow}}&status=confirmed
+
+### Cancel the seeded appointment (idempotent)
+POST {{base}}/v1/appointments/12345678-0000-4000-8000-000000000001/cancel
+
+### Metrics
+GET {{base}}/metrics
+
+### OpenAPI contract
+GET {{base}}/openapi.yaml
